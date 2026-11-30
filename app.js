@@ -4,7 +4,7 @@
 
 const SUPABASE = 'https://axadkutmrggmmtluiolo.supabase.co';
 const CLE_API = 'sb_publishable_gmYgDG_Y8Q4jZvS_aMDq9w__oNBx11A'; // clé publique, faite pour être dans une page web
-const VERSION = '1.4';
+const VERSION = '1.5';
 const HEURE_DEBUT = 7, HEURE_FIN = 20, PAS = 30;
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -130,6 +130,7 @@ const etat = {
   vue: memo.lire('vue') || 'jour',
   jour: aujourdhui(),
   filtre: memo.lire('filtre') || '',
+  agence: memo.lire('agence') || '', // '' : toutes les agences ; sinon « Bordeaux », « Bayonne »…
   modeCouleurs: memo.lire('modeCouleurs') || '', // '' : comme sur le PC ; sinon 'salle' ou 'personne'
   weekend: memo.lire('weekend') === 'oui',
   installation: null,   // proposition d'installation d'Android (beforeinstallprompt)
@@ -249,11 +250,26 @@ const modeCouleur = () => (etat.modeCouleurs === 'salle' || etat.modeCouleurs ==
 const personneChoisie = () => (etat.filtre && etat.filtre.indexOf('@p:') === 0 ? etat.filtre.slice(3) : null);
 const personneFiltree = () => (etat.filtre === '@moi' ? etat.d.moi.nom : personneChoisie());
 const salleFiltree = () => (etat.filtre && etat.filtre[0] !== '@' ? etat.filtre : null);
+// Agences (Bordeaux, Bayonne…), comme sur le PC : une salle sans agence (chantier, télétravail) sert à toutes.
+function agences() {
+  const l = [];
+  for (const s of etat.d.salles) if (s.agence && !l.some(a => memeNom(a, s.agence))) l.push(s.agence);
+  return l;
+}
+function agenceChoisie() {
+  return etat.agence && agences().some(a => memeNom(a, etat.agence)) ? etat.agence : '';
+}
+const salleDansAgence = s => !agenceChoisie() || !s.agence || memeNom(s.agence, agenceChoisie());
+const sallesAgence = () => etat.d.salles.filter(salleDansAgence);
+function resaDansAgence(r) {
+  const s = etat.d.salleDe.get((r.salle || '').toLowerCase());
+  return !s || salleDansAgence(s);
+}
 function passeFiltre(r) {
-  if (!etat.filtre) return true;
+  if (!etat.filtre) return resaDansAgence(r);
   if (etat.filtre === '@moi') return meConcerne(r);
   const p = personneChoisie();
-  return p ? concerne(r, p, emailDe(p).toLowerCase()) : memeNom(r.salle, etat.filtre);
+  return p ? concerne(r, p, emailDe(p).toLowerCase()) && resaDansAgence(r) : memeNom(r.salle, etat.filtre);
 }
 // Un filtre qui ne va pas avec le mode (une salle en mode Personnes…) est retiré, comme sur le PC quand on change de mode.
 function filtreSelonMode() {
@@ -471,13 +487,19 @@ function pagePlanning() {
   // Comme sur le PC : la bascule Salles / Personnes colore le planning et change la liste qui suit.
   filtreSelonMode();
   const parPersonne = modeCouleur() === 'personne';
+  const listeAgences = agences();
+  if (listeAgences.length > 1) {
+    const choisie = agenceChoisie();
+    html += '<div class="filtres agences"><div class="bascule"><button class="' + (choisie ? '' : 'actif') + '" data-action="agence" data-agence="">Toutes</button>' +
+      listeAgences.map(a => '<button class="' + (memeNom(choisie, a) ? 'actif' : '') + '" data-action="agence" data-agence="' + h(a) + '">' + h(a) + '</button>').join('') + '</div></div>';
+  }
   html += '<div class="filtres"><div class="bascule"><button class="' + (parPersonne ? '' : 'actif') + '" data-action="modeCouleurs" data-mode="salle">Salles</button><button class="' + (parPersonne ? 'actif' : '') + '" data-action="modeCouleurs" data-mode="personne">Personnes</button></div>' +
     '<button class="puce' + (!etat.filtre ? ' actif' : '') + '" data-action="filtre" data-filtre="">Tout</button>' +
     '<button class="puce' + (etat.filtre === '@moi' ? ' actif' : '') + '" data-action="filtre" data-filtre="@moi"><i style="background:' + couleurPersonne(etat.d.moi.nom) + '"></i>Mes réunions</button>';
   if (parPersonne) {
     for (const n of personnesLegende()) if (!memeNom(n, etat.d.moi.nom)) html += '<button class="puce' + (memeNom(personneChoisie(), n) ? ' actif' : '') + '" data-action="filtre" data-filtre="@p:' + h(n) + '"><i style="background:' + h(couleurPersonne(n)) + '"></i>' + h(n) + '</button>';
   } else {
-    for (const s of etat.d.salles) html += '<button class="puce' + (memeNom(etat.filtre, s.nom) ? ' actif' : '') + '" data-action="filtre" data-filtre="' + h(s.nom) + '"><i style="background:' + h(couleurSalle(s.nom)) + '"></i>' + h(s.nom) + '</button>';
+    for (const s of sallesAgence()) html += '<button class="puce' + (memeNom(etat.filtre, s.nom) ? ' actif' : '') + '" data-action="filtre" data-filtre="' + h(s.nom) + '"><i style="background:' + h(couleurSalle(s.nom)) + '"></i>' + h(s.nom) + '</button>';
   }
   html += '</div></header>' + bandeauReseau();
 
@@ -902,7 +924,8 @@ function creneauxHoraires() {
   for (let m = HEURE_DEBUT * 60; m <= HEURE_FIN * 60; m += PAS) l.push(deux(Math.floor(m / 60)) + ':' + deux(m % 60));
   return l;
 }
-function lieuxReservables() { return etat.d.salles.filter(s => s.type !== 'vehicule'); }
+// Les lieux de l'agence choisie, plus celui de la réunion modifiée s'il est dans une autre agence.
+function lieuxReservables() { return etat.d.salles.filter(s => s.type !== 'vehicule' && (salleDansAgence(s) || (form && memeNom(form.salle, s.nom)))); }
 function vehicules() { return etat.d.salles.filter(s => s.type === 'vehicule'); }
 
 function ouvrirReservation(options) {
@@ -1266,6 +1289,13 @@ const actions = {
   aujourdhui() { etat.jour = aujourdhui(); apresPlanning.fait = false; afficher(); },
   vue(el) { etat.vue = el.dataset.vue; memo.ecrire('vue', etat.vue); apresPlanning.fait = false; afficher(); },
   filtre(el) { etat.filtre = el.dataset.filtre; memo.ecrire('filtre', etat.filtre); afficher(); },
+  agence(el) {
+    etat.agence = el.dataset.agence;
+    memo.ecrire('agence', etat.agence);
+    const sf = salleFiltree();
+    if (sf && !sallesAgence().some(s => memeNom(s.nom, sf))) { etat.filtre = ''; memo.ecrire('filtre', ''); }
+    afficher();
+  },
   modeCouleurs(el) { changerModeCouleurs(el.dataset.mode, true); },
   actualiser() { toast('Mise à jour…'); charger(); },
   details(el, e) { e.stopPropagation(); ouvrirDetails(el.dataset.id); },
