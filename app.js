@@ -4,7 +4,7 @@
 
 const SUPABASE = 'https://axadkutmrggmmtluiolo.supabase.co';
 const CLE_API = 'sb_publishable_gmYgDG_Y8Q4jZvS_aMDq9w__oNBx11A'; // clé publique, faite pour être dans une page web
-const VERSION = '1.5';
+const VERSION = '1.6';
 const HEURE_DEBUT = 7, HEURE_FIN = 20, PAS = 30;
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -340,6 +340,9 @@ function melange(ev) { // couleurs de l'organisateur et des invités (mode Perso
 }
 function jourSpecial(d) { return etat.d.jours.get(cleJour(d)); }
 function bloque(d) { const j = jourSpecial(d); return !!(j && j.bloque); }
+// Un cours se pose comme un congé (salle « Congé »), avec l'objet « Cours ».
+const estCours = r => !!r && r.conge && (r.objet || '').trim().toLowerCase() === 'cours';
+const libelleAbsence = r => (estCours(r) ? '🎓 Cours' : '🌴 Congé');
 function congesDu(d) {
   const debut = debutJour(d), fin = ajouterJours(debut, 1);
   return etat.d.reservations.filter(r => r.conge && r.d < fin && r.f > debut);
@@ -519,7 +522,7 @@ function bandeauJour(d) {
   for (const f of fetesDu(d)) etiquettes.push('<span class="etiquette anniv"><span>🎂</span><span>Anniversaire de <b>' + h(f.nom) + '</b>' + h(f.quand) + '</span></span>');
   for (const r of congesDu(d).filter(r => !choisie || memeNom(r.organisateur, choisie)).sort((a, b) => a.organisateur.localeCompare(b.organisateur))) {
     const part = partConge(r, d);
-    etiquettes.push('<button class="etiquette" data-action="details" data-id="' + h(r.id) + '"><span class="avatar" style="background:' + couleurPersonne(r.organisateur) + '">' + h(initiales(r.organisateur)) + '</span><span>' + h(r.organisateur) + '</span><small>🌴 Congé' + (part ? ' (' + part + ')' : '') + '</small></button>');
+    etiquettes.push('<button class="etiquette" data-action="details" data-id="' + h(r.id) + '"><span class="avatar" style="background:' + couleurPersonne(r.organisateur) + '">' + h(initiales(r.organisateur)) + '</span><span>' + h(r.organisateur) + '</span><small>' + libelleAbsence(r) + (part ? ' (' + part + ')' : '') + '</small></button>');
   }
   for (const r of sitesDu(d)) {
     const journee = r.d <= new Date(d.getFullYear(), d.getMonth(), d.getDate(), HEURE_DEBUT + 1) && r.f >= new Date(d.getFullYear(), d.getMonth(), d.getDate(), HEURE_FIN - 2);
@@ -685,8 +688,8 @@ function pageMesReunions() {
     html += '</div>';
   }
   if (conges.length) {
-    html += '<div class="titre-section">Mes congés</div><div class="carte">';
-    for (const r of conges) html += '<button class="ligne-reunion" data-action="details" data-id="' + h(r.id) + '"><span class="barre" style="background:#16a34a"></span><span class="infos"><b>🌴 Congé</b><span>' + h(majuscule(periodeConge(r))) + ' · ' + String(joursConge(r.d, r.f)).replace('.', ',') + ' j ouvré' + (joursConge(r.d, r.f) > 1 ? 's' : '') + '</span></span></button>';
+    html += '<div class="titre-section">Mes congés et cours</div><div class="carte">';
+    for (const r of conges) html += '<button class="ligne-reunion" data-action="details" data-id="' + h(r.id) + '"><span class="barre" style="background:' + (estCours(r) ? '#6366f1' : '#16a34a') + '"></span><span class="infos"><b>' + libelleAbsence(r) + '</b><span>' + h(majuscule(periodeConge(r))) + ' · ' + String(joursConge(r.d, r.f)).replace('.', ',') + ' j ouvré' + (joursConge(r.d, r.f) > 1 ? 's' : '') + '</span></span></button>';
     html += '</div>';
   }
   return html + '</div>';
@@ -868,9 +871,9 @@ function ouvrirDetails(id) {
   const moi = estMoi(principal);
   let corps, pied = '';
   if (r.conge) {
-    corps = '<div class="detail-titre"><span class="barre" style="background:#16a34a"></span><div><h2>🌴 Congé</h2><p>' + h(r.organisateur) + '</p></div></div>' +
+    corps = '<div class="detail-titre"><span class="barre" style="background:' + (estCours(r) ? '#6366f1' : '#16a34a') + '"></span><div><h2>' + libelleAbsence(r) + '</h2><p>' + h(r.organisateur) + '</p></div></div>' +
       '<div class="detail-ligne">' + ICONES.horloge + '<div class="contenu">' + h(majuscule(periodeConge(r))) + '<small>' + String(joursConge(r.d, r.f)).replace('.', ',') + ' jour' + (joursConge(r.d, r.f) > 1 ? 's' : '') + ' ouvré' + (joursConge(r.d, r.f) > 1 ? 's' : '') + '</small></div></div>';
-    if (moi) pied = '<div class="boutons"><button class="bouton danger" data-action="annuler" data-id="' + h(r.id) + '">Annuler ce congé</button></div>';
+    if (moi) pied = '<div class="boutons">' + (r.f > new Date() ? '<button class="bouton secondaire" data-action="modifier" data-id="' + h(r.id) + '">Modifier</button>' : '') + '<button class="bouton danger" data-action="annuler" data-id="' + h(r.id) + '">Annuler ce ' + (estCours(r) ? 'cours' : 'congé') + '</button></div>';
   } else {
     const c = modeCouleur() === 'personne' ? couleurPersonne(principal.organisateur) : couleurSalle(principal.salle);
     const p = invites(principal);
@@ -891,7 +894,7 @@ function ouvrirDetails(id) {
       corps += '<p class="note" style="padding:12px 0 0">Seul l\'organisateur peut modifier ou annuler cette réunion.</p>';
     }
   }
-  ouvrirFeuille(r.conge ? 'Congé' : (r.type === 'site' ? r.salle : 'Réunion'), corps, pied);
+  ouvrirFeuille(r.conge ? (estCours(r) ? 'Cours' : 'Congé') : (r.type === 'site' ? r.salle : 'Réunion'), corps, pied);
 }
 function personne(nom, role) {
   return '<div class="personne"><span class="avatar" style="background:' + couleurPersonne(nom) + '">' + h(initiales(nom)) + '</span><span>' + h(nom) + (role ? '<br><small>' + h(role) + '</small>' : '') + '</span></div>';
@@ -905,13 +908,13 @@ function dureeTexte(ms) {
 async function annuler(id, serie) {
   const r = etat.d.reservations.find(x => x.id === id);
   if (!r) return;
-  const question = r.conge ? 'Annuler ce congé ?' : serie ? 'Annuler cette date et toutes les suivantes de la série ?' : 'Annuler « ' + (r.objet || r.salle) + ' » du ' + texteJour(r.d, true) + ' ?';
+  const question = r.conge ? (estCours(r) ? 'Annuler ce cours ?' : 'Annuler ce congé ?') : serie ? 'Annuler cette date et toutes les suivantes de la série ?' : 'Annuler « ' + (r.objet || r.salle) + ' » du ' + texteJour(r.d, true) + ' ?';
   if (!confirm(question)) return;
   try {
     if (serie) await rpc('ogeba_mobile_annuler_serie', { p_jeton: etat.jeton, p_serie: r.serie, p_a_partir_de: versServeur(r.d) });
     else await rpc('ogeba_mobile_annuler', { p_jeton: etat.jeton, p_id: id });
     fermerFeuilles();
-    toast(r.conge ? 'Congé annulé' : 'Réunion annulée', 'ok');
+    toast(r.conge ? (estCours(r) ? 'Cours annulé' : 'Congé annulé') : 'Réunion annulée', 'ok');
     await charger(true);
   } catch (e) { toast(e.message, 'erreur'); }
 }
@@ -945,21 +948,23 @@ function ouvrirReservation(options) {
     jour: cleJour(jour), debut: deux(Math.floor(debut / 60)) + ':' + deux(debut % 60),
     fin: (() => { const f = Math.min(HEURE_FIN * 60, debut + 60); return deux(Math.floor(f / 60)) + ':' + deux(f % 60); })(),
     objet: '', description: '', participants: new Set(), voiture: '', repetition: 0, jusqua: cleJour(ajouterJours(jour, 28)),
-    congeDu: cleJour(jour), congeDuMidi: false, congeAu: cleJour(jour), congeAuMidi: false, recherche: '',
+    congeDu: cleJour(jour), congeDuMidi: false, congeAu: cleJour(jour), congeAuMidi: false, recherche: '', cours: false,
   };
   if (options.modif) {
     const r = options.modif;
     const lignes = r.groupe ? etat.d.reservations.filter(x => x.groupe === r.groupe) : [r];
     const v = lignes.find(x => estVehicule(x.salle));
     Object.assign(form, {
-      mode: r.conge ? 'conge' : 'reunion', modif: { r, lignes },
+      mode: r.conge ? 'conge' : 'reunion', modif: { r, lignes }, cours: estCours(r),
+      congeDu: cleJour(r.d), congeDuMidi: r.d.getHours() >= 12,
+      congeAu: cleJour(new Date(r.f - 1)), congeAuMidi: r.f.getHours() === 12 && r.f.getMinutes() === 0,
       salle: r.salle, jour: cleJour(r.d), debut: texteHeure(r.d), fin: texteHeure(r.f),
       objet: r.objet || '', description: r.description || '', participants: new Set(adresses(r.participants).map(a => a.toLowerCase())),
       voiture: v ? v.salle : '',
     });
   }
   if (options.mode) form.mode = options.mode;
-  const feuille = ouvrirFeuille(form.modif ? 'Modifier la réunion' : 'Réserver', '<div id="formulaire"></div>', '<button class="bouton" id="valider" data-action="valider">Réserver</button>', { surFermeture: () => { form = null; } });
+  const feuille = ouvrirFeuille(form.modif ? (form.mode === 'conge' ? 'Modifier' : 'Modifier la réunion') : 'Réserver', '<div id="formulaire"></div>', '<button class="bouton" id="valider" data-action="valider">Réserver</button>', { surFermeture: () => { form = null; } });
   feuille.addEventListener('input', surSaisie);
   feuille.addEventListener('change', surSaisie);
   dessinerFormulaire();
@@ -971,7 +976,9 @@ function dessinerFormulaire() {
   const heures = creneauxHoraires();
   const opt = (liste, choisi) => liste.map(x => '<option' + (x === choisi ? ' selected' : '') + '>' + x + '</option>').join('');
   let html = '';
-  if (!form.modif) html += '<div class="bascule" style="margin-bottom:16px;display:flex"><button style="flex:1" class="' + (form.mode === 'reunion' ? 'actif' : '') + '" data-action="mode" data-mode="reunion">Réunion</button><button style="flex:1" class="' + (form.mode === 'conge' ? 'actif' : '') + '" data-action="mode" data-mode="conge">🌴 Congé</button></div>';
+  const absence = form.mode === 'conge';
+  if (!form.modif) html += '<div class="bascule" style="margin-bottom:16px;display:flex"><button style="flex:1" class="' + (absence ? '' : 'actif') + '" data-action="mode" data-mode="reunion">Réunion</button><button style="flex:1" class="' + (absence && !form.cours ? 'actif' : '') + '" data-action="mode" data-mode="conge">🌴 Congé</button><button style="flex:1" class="' + (absence && form.cours ? 'actif' : '') + '" data-action="mode" data-mode="cours">🎓 Cours</button></div>';
+  else if (absence) html += '<div class="bascule" style="margin-bottom:16px;display:flex"><button style="flex:1" class="' + (form.cours ? '' : 'actif') + '" data-action="mode" data-mode="conge">🌴 Congé</button><button style="flex:1" class="' + (form.cours ? 'actif' : '') + '" data-action="mode" data-mode="cours">🎓 Cours</button></div>';
   if (form.mode === 'conge') {
     html += '<div class="champ"><span class="libelle">Du</span><div class="deux"><input type="date" data-champ="congeDu" value="' + form.congeDu + '"><select data-champ="congeDuMidi"><option value="0"' + (form.congeDuMidi ? '' : ' selected') + '>dès le matin</option><option value="1"' + (form.congeDuMidi ? ' selected' : '') + '>l\'après-midi</option></select></div></div>';
     html += '<div class="champ"><span class="libelle">Au</span><div class="deux"><input type="date" data-champ="congeAu" value="' + form.congeAu + '"><select data-champ="congeAuMidi"><option value="0"' + (form.congeAuMidi ? '' : ' selected') + '>jusqu\'au soir</option><option value="1"' + (form.congeAuMidi ? ' selected' : '') + '>jusqu\'à midi</option></select></div></div>';
@@ -1023,8 +1030,8 @@ function dessinerParticipants() {
   const visibles = collegues.filter(u => !q || simplifier(u.nom).indexOf(q) >= 0 || simplifier(u.email).indexOf(q) >= 0);
   for (const u of visibles) {
     const actif = form.participants.has(u.email.trim().toLowerCase());
-    const conge = congesDu(lireJour(form.jour)).some(r => memeNom(r.organisateur, u.nom));
-    html += '<button class="collegue' + (actif ? ' actif' : '') + '" data-action="inviter" data-email="' + h(u.email.trim().toLowerCase()) + '"><span class="avatar" style="background:' + couleurPersonne(u.nom) + '">' + h(initiales(u.nom)) + '</span><span class="nom">' + h(u.nom) + (conge ? ' <small style="color:#16a34a">🌴 en congé</small>' : '') + '</span><span class="coche">' + (actif ? ICONES.coche : '') + '</span></button>';
+    const conge = congesDu(lireJour(form.jour)).find(r => memeNom(r.organisateur, u.nom));
+    html += '<button class="collegue' + (actif ? ' actif' : '') + '" data-action="inviter" data-email="' + h(u.email.trim().toLowerCase()) + '"><span class="avatar" style="background:' + couleurPersonne(u.nom) + '">' + h(initiales(u.nom)) + '</span><span class="nom">' + h(u.nom) + (conge ? ' <small style="color:#16a34a">' + (estCours(conge) ? '🎓 en cours' : '🌴 en congé') + '</small>' : '') + '</span><span class="coche">' + (actif ? ICONES.coche : '') + '</span></button>';
   }
   if (/^[^\s@;,]+@[^\s@;,]+\.[a-z]{2,}$/i.test(form.recherche.trim()) && !form.participants.has(form.recherche.trim().toLowerCase())) {
     html = '<button class="collegue" data-action="inviter" data-email="' + h(form.recherche.trim().toLowerCase()) + '"><span class="avatar" style="background:#94a3b8">@</span><span class="nom">Inviter ' + h(form.recherche.trim()) + '</span><span class="coche"></span></button>' + html;
@@ -1074,7 +1081,7 @@ function verifier() {
   zone.innerHTML = '<div class="verdict ' + v.niveau + '">' + icone + '<div><b>' + h(v.titre) + '</b>' + v.lignes.map(l => '<span>' + h(l) + '</span>').join('') + '</div></div>';
   if (bouton) {
     bouton.disabled = !v.possible || !etat.enLigne;
-    bouton.textContent = !etat.enLigne ? 'Hors connexion' : form.modif ? 'Enregistrer' : form.mode === 'conge' ? 'Poser le congé' : v.dates > 1 ? 'Réserver ' + v.libres + ' date' + (v.libres > 1 ? 's' : '') : 'Réserver';
+    bouton.textContent = !etat.enLigne ? 'Hors connexion' : form.modif ? 'Enregistrer' : form.mode === 'conge' ? (form.cours ? 'Poser le cours' : 'Poser le congé') : v.dates > 1 ? 'Réserver ' + v.libres + ' date' + (v.libres > 1 ? 's' : '') : 'Réserver';
   }
   for (const vh of vehicules()) {
     const etiquette = document.getElementById('etat-' + simplifier(vh.nom));
@@ -1091,15 +1098,16 @@ function occupantsTexte(salle) {
 function bilan() {
   if (form.mode === 'conge') {
     const { d, f } = congeForm();
-    if (!d || f <= d) return { niveau: 'non', titre: 'La fin du congé doit être après son début.', lignes: [], possible: false };
+    const motif = form.cours ? 'cours' : 'congé';
+    if (!d || f <= d) return { niveau: 'non', titre: 'La fin du ' + motif + ' doit être après son début.', lignes: [], possible: false };
     const autres = etat.d.reservations.filter(r => r.conge && estMoi(r) && r.d < f && d < r.f && !(idsModifies() && idsModifies().has(r.id)));
-    if (autres.length) return { niveau: 'non', titre: 'Déjà en congé ' + periodeConge(autres[0]) + '.', lignes: [], possible: false };
+    if (autres.length) return { niveau: 'non', titre: 'Déjà ' + (estCours(autres[0]) ? 'en cours ' : 'en congé ') + periodeConge(autres[0]) + '.', lignes: [], possible: false };
     const n = joursConge(d, f);
     const pendant = etat.d.reservations.filter(r => !r.conge && !presence(r) && meConcerne(r) && r.d < f && d < r.f);
     const lignes = [periodeConge({ d, f })];
-    if (pendant.length) lignes.push((pendant.length > 1 ? pendant.length + ' réunions' : 'Une réunion') + ' pendant ce congé : ' + pendant.slice(0, 3).map(r => (r.objet || r.salle) + ' (' + texteJour(r.d, true) + ')').join(', '));
+    if (pendant.length) lignes.push((pendant.length > 1 ? pendant.length + ' réunions' : 'Une réunion') + ' pendant ce ' + motif + ' : ' + pendant.slice(0, 3).map(r => (r.objet || r.salle) + ' (' + texteJour(r.d, true) + ')').join(', '));
     if (n <= 0) return { niveau: 'attention', titre: 'Aucun jour ouvré : ce sont des jours de week-end ou fériés.', lignes, possible: true };
-    return { niveau: pendant.length ? 'attention' : 'ok', titre: String(n).replace('.', ',') + (n > 1 ? ' jours ouvrés' : ' jour ouvré') + ' de congé', lignes, possible: true };
+    return { niveau: pendant.length ? 'attention' : 'ok', titre: String(n).replace('.', ',') + (n > 1 ? ' jours ouvrés' : ' jour ouvré') + ' de ' + motif, lignes, possible: true };
   }
   const { d, f } = creneauForm();
   if (!form.salle) return { niveau: 'non', titre: 'Choisissez un lieu.', lignes: [], possible: false };
@@ -1148,13 +1156,14 @@ async function valider() {
   try {
     if (form.mode === 'conge') {
       const { d, f } = congeForm();
-      const conge = { id: nouvelId(), salle: 'Congé', debut: versServeur(d), fin: versServeur(f), objet: 'Congé', organisateur: moi, participants: '', serie: '', description: '', groupe: '' };
+      const conge = { id: nouvelId(), salle: 'Congé', debut: versServeur(d), fin: versServeur(f), objet: form.cours ? 'Cours' : 'Congé', organisateur: moi, participants: '', serie: '', description: '', groupe: '' };
       const conflits = form.modif
         ? await rpc('ogeba_mobile_modifier', { p_jeton: etat.jeton, p_anciens: form.modif.lignes.map(x => x.id), p_reservations: [conge] })
         : await rpc('ogeba_mobile_ajouter', { p_jeton: etat.jeton, p_reservations: [conge], p_garder_libres: false });
-      if (conflits && conflits.length) throw new Error('Ce congé n\'a pas pu être enregistré (jour bloqué ?).');
+      if (conflits && conflits.length) throw new Error('Ce ' + (form.cours ? 'cours' : 'congé') + ' n\'a pas pu être enregistré (jour bloqué ?).');
+      const cours = form.cours;
       fermerFeuilles();
-      toast('Congé enregistré 🌴', 'ok');
+      toast(cours ? 'Cours enregistré 🎓' : 'Congé enregistré 🌴', 'ok');
     } else {
       const { d, f } = creneauForm();
       const participants = [...form.participants].join('; ');
@@ -1311,7 +1320,12 @@ const actions = {
   },
   reserver() { ouvrirReservation({ mode: /cong/i.test(salleFiltree() || '') ? 'conge' : undefined }); },
   fermer() { fermerFeuilles(); },
-  mode(el) { form.mode = el.dataset.mode; dessinerFormulaire(); },
+  mode(el) {
+    const m = el.dataset.mode;
+    form.mode = m === 'cours' ? 'conge' : m;
+    if (m !== 'reunion') form.cours = m === 'cours';
+    dessinerFormulaire();
+  },
   lieu(el) { form.salle = el.dataset.salle; dessinerLieux(); verifier(); },
   inviter(el) {
     const a = el.dataset.email;
