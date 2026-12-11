@@ -1,10 +1,10 @@
-// OGEBA Salle — application web pour téléphone.
+// Ogeba Salle — application web pour téléphone.
 // Mêmes données que l'application Windows (Supabase) : planning, réservations, congés, notifications et agenda.
 'use strict';
 
 const SUPABASE = 'https://axadkutmrggmmtluiolo.supabase.co';
 const CLE_API = 'sb_publishable_gmYgDG_Y8Q4jZvS_aMDq9w__oNBx11A'; // clé publique, faite pour être dans une page web
-const VERSION = '1.6';
+const VERSION = '1.7';
 const HEURE_DEBUT = 7, HEURE_FIN = 20, PAS = 30;
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -190,8 +190,11 @@ function preparer(brut) {
     r.d = lireDate(r.debut);
     r.f = lireDate(r.fin);
     r.conge = r.salle.trim().toLowerCase() === 'congé';
+    // Visite médicale (PC 5.22) : pseudo-salle, de la couleur de la personne, avec une adresse ; affichée comme une réunion.
+    r.visite = r.salle.trim().toLowerCase() === 'visite médicale';
+    r.adresse = r.adresse || '';
     const s = d.salleDe.get(r.salle.toLowerCase());
-    r.type = r.conge ? 'conge' : (s ? s.type : 'salle');
+    r.type = r.conge ? 'conge' : r.visite ? 'visite' : (s ? s.type : 'salle');
     d.reservations.push(r);
   }
   return d;
@@ -328,12 +331,13 @@ function filtrer(ev) {
   return ev.lignes.some(passeFiltre);
 }
 function couleurDe(ev) {
+  if (ev.r.visite) return couleurPersonne(ev.r.organisateur);
   if (modeCouleur() !== 'personne') return couleurSalle(ev.r.salle);
   // La personne choisie donne sa couleur à toutes ses réunions, celles qu'elle organise comme celles où elle est invitée (CouleurPlanning).
   return couleurPersonne(personneFiltree() || ev.r.organisateur);
 }
 function melange(ev) { // couleurs de l'organisateur et des invités (mode Personnes)
-  if (modeCouleur() !== 'personne' || personneFiltree()) return null;
+  if (modeCouleur() !== 'personne' || personneFiltree() || ev.r.visite) return null;
   const c = [couleurPersonne(ev.r.organisateur)];
   for (const p of invites(ev.r)) if (p.compte) { const x = couleurPersonne(p.nom); if (c.indexOf(x) < 0) c.push(x); }
   return c.length > 1 ? c.slice(0, 5) : null;
@@ -420,7 +424,7 @@ function debutsSerie(premier, rep, jusqua) { // Reservation.Debuts
   }
   return debuts;
 }
-function estPartage(salle) { const s = etat.d.salleDe.get(String(salle).toLowerCase()); return String(salle).trim().toLowerCase() === 'congé' || (!!s && s.type === 'site'); }
+function estPartage(salle) { const s = etat.d.salleDe.get(String(salle).toLowerCase()); const n = String(salle).trim().toLowerCase(); return n === 'congé' || n === 'visite médicale' || (!!s && s.type === 'site'); }
 function occupants(salle, d, f, ignorer) {
   if (estPartage(salle)) return [];
   return etat.d.reservations.filter(r => r.exclusif !== false && !r.conge && memeNom(r.salle, salle) && r.d < f && d < r.f && !(ignorer && ignorer.has(r.id)));
@@ -567,8 +571,8 @@ function blocEvenement(ev, jour, hauteurHeure, compact) {
   const c = couleurDe(ev), m = melange(ev);
   const fond = m ? 'linear-gradient(135deg,' + m.map(x => melanger(x, 0.72)).join(',') + ')' : melanger(c, 0.8);
   const barre = m ? 'linear-gradient(' + m.map((x, i) => x + ' ' + (i * 100 / m.length) + '% ' + ((i + 1) * 100 / m.length) + '%').join(',') + ')' : c;
-  const projet = ev.r.objet && ev.r.objet.trim() ? ev.r.objet : ev.r.salle;
-  const lieux = ev.lieux.map(l => estVehicule(l) ? '🚗 ' + l.replace(/^voiture\s+/i, '') : estPartage(l) ? (/t[ée]l[ée]travail/i.test(l) ? '🏠 ' : '🏗️ ') + l : l).join(' + ');
+  const projet = ev.r.visite ? '🩺 Visite médicale' : ev.r.objet && ev.r.objet.trim() ? ev.r.objet : ev.r.salle;
+  const lieux = ev.r.visite ? (ev.r.adresse || ev.r.organisateur) : ev.lieux.map(l => estVehicule(l) ? '🚗 ' + l.replace(/^voiture\s+/i, '') : estPartage(l) ? (/t[ée]l[ée]travail/i.test(l) ? '🏠 ' : '🏗️ ') + l : l).join(' + ');
   const court = hauteur < 40;
   let html = '<button class="evt' + (court ? ' court' : '') + (pas && ev.col ? ' empile' : '') + (meConcerne(ev.r) ? ' moi' : '') + '" data-action="details" data-id="' + h(ev.r.id) + '" style="top:' + haut.toFixed(1) + 'px;height:' + hauteur.toFixed(1) + 'px;left:calc(' + gauche.toFixed(2) + '% + 2px);width:calc(' + largeur.toFixed(2) + '% - 4px);z-index:' + (2 + ev.col) + ';background:' + fond + ';--barre:' + barre + '">';
   html += '<b>' + h(projet) + '</b>';
@@ -698,7 +702,7 @@ function pageMesReunions() {
 function ligneReunion(ev) {
   const c = couleurDe(ev);
   const moi = estMoi(ev.r);
-  const lieux = ev.lieux.join(' + ');
+  const lieux = ev.r.visite ? (ev.r.adresse || 'Visite médicale') : ev.lieux.join(' + ');
   return '<button class="ligne-reunion" data-action="details" data-id="' + h(ev.r.id) + '"><span class="barre" style="background:' + c + '"></span>' +
     '<span class="heures"><b>' + texteHeure(ev.d) + '</b><span>' + texteHeure(ev.f) + '</span></span>' +
     '<span class="infos"><b>' + h(ev.r.objet || ev.r.salle) + '</b><span>' + h(lieux) + '</span><span>' + (moi ? '<span class="badge">Organisateur</span>' : '<span class="badge invite">Invité par ' + h(prenom(ev.r.organisateur)) + '</span>') + (typeRepetition(ev.r.serie) ? ' · répétée' : '') + '</span></span></button>';
@@ -709,12 +713,12 @@ function pageReglages() {
   const permission = 'Notification' in window ? Notification.permission : 'indisponible';
   const pushPossible = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const actives = memo.lire('push') === 'oui' && permission === 'granted';
-  let html = '<header class="entete"><div class="entete-ligne" style="padding-bottom:10px"><img class="entete-logo" src="icones/icone-192.png" alt=""><div class="entete-titre"><b>Réglages</b><span>OGEBA Salle sur téléphone</span></div></div></header>' + bandeauReseau() + '<div class="page">';
+  let html = '<header class="entete"><div class="entete-ligne" style="padding-bottom:10px"><img class="entete-logo" src="icones/icone-192.png" alt=""><div class="entete-titre"><b>Réglages</b><span>Ogeba Salle sur téléphone</span></div></div></header>' + bandeauReseau() + '<div class="page">';
   html += '<div class="carte"><div class="profil"><span class="avatar grand" style="background:' + couleurPersonne(d.moi.nom) + '">' + h(initiales(d.moi.nom)) + '</span><div><b>' + h(d.moi.nom) + '</b><span>' + h(d.moi.email || 'Adresse e-mail à renseigner sur le PC (Mon compte)') + '</span></div></div></div>';
 
   if (!installee()) {
     html += '<div class="titre-section">Écran d\'accueil</div><div class="carte">';
-    html += '<button class="reglage" data-action="installer"><span class="icone">' + ICONES.installer + '</span><span class="texte"><b>Installer l\'application</b><span>' + (estIOS ? 'Partager, puis « Sur l\'écran d\'accueil »' : 'Une icône OGEBA Salle sur l\'écran d\'accueil') + '</span></span><span class="chevron">' + ICONES.droite + '</span></button></div>';
+    html += '<button class="reglage" data-action="installer"><span class="icone">' + ICONES.installer + '</span><span class="texte"><b>Installer l\'application</b><span>' + (estIOS ? 'Partager, puis « Sur l\'écran d\'accueil »' : 'Une icône Ogeba Salle sur l\'écran d\'accueil') + '</span></span><span class="chevron">' + ICONES.droite + '</span></button></div>';
   }
 
   html += '<div class="titre-section">Notifications</div><div class="carte">';
@@ -739,7 +743,7 @@ function pageReglages() {
   html += '<label class="reglage"><span class="icone">' + ICONES.planning + '</span><span class="texte"><b>Afficher le week-end</b><span>Samedi et dimanche dans la semaine</span></span><span class="interrupteur"><input type="checkbox" data-change="weekend"' + (etat.weekend ? ' checked' : '') + '><span></span></span></label></div>';
 
   html += '<div class="carte"><button class="reglage" data-action="deconnecter"><span class="icone" style="background:var(--danger-clair);color:var(--danger)">' + ICONES.sortie + '</span><span class="texte"><b>Déconnecter ce téléphone</b><span>Pour le reconnecter, il faudra un nouveau code du PC</span></span></button></div>';
-  html += '<div class="pied">OGEBA Salle mobile ' + VERSION + (etat.majLe ? ' · mis à jour à ' + texteHeure(etat.majLe) : '') + '</div></div>';
+  html += '<div class="pied">Ogeba Salle mobile ' + VERSION + (etat.majLe ? ' · mis à jour à ' + texteHeure(etat.majLe) : '') + '</div></div>';
   return html;
 }
 
@@ -747,12 +751,12 @@ function pageReglages() {
 function ecranConnexion() {
   const codeLien = (/[#&]code=(\d{6})/.exec(location.hash) || [])[1] || '';
   const iosSafari = estIOS && !installee();
-  let html = '<div class="connexion"><img class="logo" src="icones/logo-ogeba.png" alt="OGEBA"><h1>OGEBA Salle</h1><p class="intro">Le planning des salles, de la voiture et des congés, dans votre poche.</p>';
+  let html = '<div class="connexion"><img class="logo" src="icones/logo-ogeba.png" alt="OGEBA"><h1>Ogeba Salle</h1><p class="intro">Le planning des salles, de la voiture et des congés, dans votre poche.</p>';
   if (iosSafari) {
-    html += '<div class="encart bleu"><b>Sur iPhone, installez d\'abord l\'application</b><ol class="etapes"><li><span>Touchez ' + ICONES.partager + ' <b>Partager</b> en bas de Safari.</span></li><li><span>Choisissez <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</span></li><li><span>Ouvrez <b>OGEBA Salle</b> depuis la nouvelle icône et tapez le code.</span></li></ol>' +
+    html += '<div class="encart bleu"><b>Sur iPhone, installez d\'abord l\'application</b><ol class="etapes"><li><span>Touchez ' + ICONES.partager + ' <b>Partager</b> en bas de Safari.</span></li><li><span>Choisissez <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</span></li><li><span>Ouvrez <b>Ogeba Salle</b> depuis la nouvelle icône et tapez le code.</span></li></ol>' +
       (codeLien ? '<span>Votre code : <span class="code-garde">' + codeLien + '</span> (valable 10 minutes)</span>' : '') + '</div>';
   }
-  html += '<div class="encart"><b>Connexion avec le code du PC</b><ol class="etapes"><li><span>Sur votre PC, ouvrez <b>OGEBA Salle</b>.</span></li><li><span>Cliquez sur <b>Téléphone</b> en haut de la fenêtre.</span></li><li><span>Tapez ici le code à 6 chiffres.</span></li></ol></div>';
+  html += '<div class="encart"><b>Connexion avec le code du PC</b><ol class="etapes"><li><span>Sur votre PC, ouvrez <b>Ogeba Salle</b>.</span></li><li><span>Cliquez sur <b>Téléphone</b> en haut de la fenêtre.</span></li><li><span>Tapez ici le code à 6 chiffres.</span></li></ol></div>';
   html += '<input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" value="' + (iosSafari ? '' : codeLien) + '" aria-label="Code à 6 chiffres">' +
     '<p class="message-erreur" id="erreur">' + h(etat.erreurConnexion) + '</p>' +
     '<button class="bouton" id="lier" data-action="lier">Se connecter</button>';
@@ -874,6 +878,15 @@ function ouvrirDetails(id) {
     corps = '<div class="detail-titre"><span class="barre" style="background:' + (estCours(r) ? '#6366f1' : '#16a34a') + '"></span><div><h2>' + libelleAbsence(r) + '</h2><p>' + h(r.organisateur) + '</p></div></div>' +
       '<div class="detail-ligne">' + ICONES.horloge + '<div class="contenu">' + h(majuscule(periodeConge(r))) + '<small>' + String(joursConge(r.d, r.f)).replace('.', ',') + ' jour' + (joursConge(r.d, r.f) > 1 ? 's' : '') + ' ouvré' + (joursConge(r.d, r.f) > 1 ? 's' : '') + '</small></div></div>';
     if (moi) pied = '<div class="boutons">' + (r.f > new Date() ? '<button class="bouton secondaire" data-action="modifier" data-id="' + h(r.id) + '">Modifier</button>' : '') + '<button class="bouton danger" data-action="annuler" data-id="' + h(r.id) + '">Annuler ce ' + (estCours(r) ? 'cours' : 'congé') + '</button></div>';
+  } else if (r.visite) {
+    const c = couleurPersonne(r.organisateur);
+    corps = '<div class="detail-titre"><span class="barre" style="background:' + c + '"></span><div><h2>🩺 Visite médicale</h2><p>' + h(majuscule(texteJour(r.d))) + '</p></div></div>';
+    corps += '<div class="detail-ligne">' + ICONES.horloge + '<div class="contenu">' + texteHeure(r.d) + ' – ' + texteHeure(r.f) + '<small>' + dureeTexte(r.f - r.d) + '</small></div></div>';
+    if (r.adresse.trim()) corps += '<div class="detail-ligne">' + ICONES.lieu + '<div class="contenu">' + h(r.adresse.trim()) + '</div></div>';
+    corps += '<div class="detail-ligne">' + ICONES.personnes + '<div class="contenu"><div class="personnes">' + personne(r.organisateur, '') + '</div></div></div>';
+    if (r.description && r.description.trim()) corps += '<div class="detail-ligne">' + ICONES.texte + '<div class="contenu description">' + h(r.description.trim()) + '</div></div>';
+    if (moi) pied = '<div class="boutons"><button class="bouton danger" data-action="annuler" data-id="' + h(r.id) + '">Supprimer la visite</button></div>';
+    else corps += '<p class="note" style="padding:12px 0 0">Seule la personne concernée peut la modifier ou la supprimer (depuis le PC).</p>';
   } else {
     const c = modeCouleur() === 'personne' ? couleurPersonne(principal.organisateur) : couleurSalle(principal.salle);
     const p = invites(principal);
@@ -894,7 +907,7 @@ function ouvrirDetails(id) {
       corps += '<p class="note" style="padding:12px 0 0">Seul l\'organisateur peut modifier ou annuler cette réunion.</p>';
     }
   }
-  ouvrirFeuille(r.conge ? (estCours(r) ? 'Cours' : 'Congé') : (r.type === 'site' ? r.salle : 'Réunion'), corps, pied);
+  ouvrirFeuille(r.conge ? (estCours(r) ? 'Cours' : 'Congé') : r.visite ? 'Visite médicale' : (r.type === 'site' ? r.salle : 'Réunion'), corps, pied);
 }
 function personne(nom, role) {
   return '<div class="personne"><span class="avatar" style="background:' + couleurPersonne(nom) + '">' + h(initiales(nom)) + '</span><span>' + h(nom) + (role ? '<br><small>' + h(role) + '</small>' : '') + '</span></div>';
@@ -908,13 +921,13 @@ function dureeTexte(ms) {
 async function annuler(id, serie) {
   const r = etat.d.reservations.find(x => x.id === id);
   if (!r) return;
-  const question = r.conge ? (estCours(r) ? 'Annuler ce cours ?' : 'Annuler ce congé ?') : serie ? 'Annuler cette date et toutes les suivantes de la série ?' : 'Annuler « ' + (r.objet || r.salle) + ' » du ' + texteJour(r.d, true) + ' ?';
+  const question = r.conge ? (estCours(r) ? 'Annuler ce cours ?' : 'Annuler ce congé ?') : r.visite ? 'Supprimer cette visite médicale ?' : serie ? 'Annuler cette date et toutes les suivantes de la série ?' : 'Annuler « ' + (r.objet || r.salle) + ' » du ' + texteJour(r.d, true) + ' ?';
   if (!confirm(question)) return;
   try {
     if (serie) await rpc('ogeba_mobile_annuler_serie', { p_jeton: etat.jeton, p_serie: r.serie, p_a_partir_de: versServeur(r.d) });
     else await rpc('ogeba_mobile_annuler', { p_jeton: etat.jeton, p_id: id });
     fermerFeuilles();
-    toast(r.conge ? (estCours(r) ? 'Cours annulé' : 'Congé annulé') : 'Réunion annulée', 'ok');
+    toast(r.conge ? (estCours(r) ? 'Cours annulé' : 'Congé annulé') : r.visite ? 'Visite supprimée' : 'Réunion annulée', 'ok');
     await charger(true);
   } catch (e) { toast(e.message, 'erreur'); }
 }
@@ -1285,9 +1298,9 @@ function installer() {
     return;
   }
   const corps = estIOS
-    ? '<ol class="etapes"><li><span>Dans Safari, touchez ' + ICONES.partager + ' <b>Partager</b>.</span></li><li><span>Faites défiler et choisissez <b>Sur l\'écran d\'accueil</b>.</span></li><li><span>Touchez <b>Ajouter</b>. Ouvrez ensuite OGEBA Salle depuis son icône.</span></li></ol><p class="note" style="padding:12px 0 0">Sur iPhone, l\'application installée a sa propre connexion : il faudra taper un code du PC une fois de plus.</p>'
-    : '<ol class="etapes"><li><span>Ouvrez le menu <b>⋮</b> de Chrome.</span></li><li><span>Choisissez <b>Installer l\'application</b> ou <b>Ajouter à l\'écran d\'accueil</b>.</span></li><li><span>Confirmez : l\'icône OGEBA Salle apparaît sur l\'écran d\'accueil.</span></li></ol>';
-  ouvrirFeuille('Installer OGEBA Salle', corps, '');
+    ? '<ol class="etapes"><li><span>Dans Safari, touchez ' + ICONES.partager + ' <b>Partager</b>.</span></li><li><span>Faites défiler et choisissez <b>Sur l\'écran d\'accueil</b>.</span></li><li><span>Touchez <b>Ajouter</b>. Ouvrez ensuite Ogeba Salle depuis son icône.</span></li></ol><p class="note" style="padding:12px 0 0">Sur iPhone, l\'application installée a sa propre connexion : il faudra taper un code du PC une fois de plus.</p>'
+    : '<ol class="etapes"><li><span>Ouvrez le menu <b>⋮</b> de Chrome.</span></li><li><span>Choisissez <b>Installer l\'application</b> ou <b>Ajouter à l\'écran d\'accueil</b>.</span></li><li><span>Confirmez : l\'icône Ogeba Salle apparaît sur l\'écran d\'accueil.</span></li></ol>';
+  ouvrirFeuille('Installer Ogeba Salle', corps, '');
 }
 
 // ---------- Actions ----------
@@ -1355,7 +1368,7 @@ const actions = {
   },
   agenda(el, e) { e.preventDefault(); agenda(el.dataset.cible); },
   async deconnecter() {
-    if (!confirm('Déconnecter ce téléphone d\'OGEBA Salle ?')) return;
+    if (!confirm('Déconnecter ce téléphone d\'Ogeba Salle ?')) return;
     await desabonner();
     try { await rpc('ogeba_mobile_deconnecter', { p_jeton: etat.jeton }); } catch (e) { /* déjà déconnecté */ }
     deconnecterIci('');

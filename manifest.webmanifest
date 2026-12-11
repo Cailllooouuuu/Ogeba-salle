@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "OGEBA Salle",
-  "short_name": "OGEBA Salle",
+  "name": "Ogeba Salle",
+  "short_name": "Ogeba Salle",
   "description": "Réservation des salles, de la voiture et des congés OGEBA.",
   "lang": "fr",
   "start_url": "./",
