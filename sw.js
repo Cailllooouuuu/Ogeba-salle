@@ -1,6 +1,6 @@
-// OGEBA Salle : fonctionne hors connexion et affiche les notifications.
-const VERSION = 'ogeba-salle-1.4';
-const FICHIERS = ['./', 'index.html', 'style.css?v=3', 'app.js?v=5', 'manifest.webmanifest',
+// Ogeba Salle : fonctionne hors connexion et affiche les notifications.
+const VERSION = 'ogeba-salle-1.7';
+const FICHIERS = ['./', 'index.html', 'style.css?v=3', 'app.js?v=8', 'manifest.webmanifest',
   'icones/icone-192.png', 'icones/icone-512.png', 'icones/badge-96.png', 'icones/logo-ogeba.png', 'icones/favicon-64.png'];
 
 self.addEventListener('install', e => {
@@ -28,8 +28,8 @@ self.addEventListener('fetch', e => {
 
 self.addEventListener('push', e => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { titre: 'OGEBA Salle', corps: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.titre || 'OGEBA Salle', {
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { titre: 'Ogeba Salle', corps: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titre || 'Ogeba Salle', {
     body: d.corps || '',
     icon: 'icones/icone-192.png',
     badge: 'icones/badge-96.png',
